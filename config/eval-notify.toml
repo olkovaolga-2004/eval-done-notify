@@ -1,0 +1,5 @@
+[notify]
+backend = "auto"
+urgency = "normal"
+app_name = "eval-notify"
+timeout_ms = 6000
