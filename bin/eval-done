@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+ROOT_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd)
+
+# shellcheck source=../lib/config.sh
+. "$ROOT_DIR/lib/config.sh"
+# shellcheck source=../lib/notify.sh
+. "$ROOT_DIR/lib/notify.sh"
+
+CONFIG_FILE="$ROOT_DIR/config/eval-notify.toml"
+LABEL="eval"
+QUIET=0
+
+usage() {
+  cat <<'EOF'
+usage: eval-done [--config FILE] [--label NAME] [--quiet] -- CMD [ARGS...]
+
+Runs CMD, then posts a desktop notification with the exit status and
+wall-clock duration. The wrapper exit code mirrors CMD.
+
+  --config FILE   TOML config path (default: config/eval-notify.toml)
+  --label NAME    run label shown in the notification title
+  --quiet         skip the notification, keep the summary line
+  -h, --help      show this text
+EOF
+}
+
+now_ms() {
+  if date +%s%3N >/dev/null 2>&1; then
+    date +%s%3N
+  else
+    printf '%s000\n' "$(date +%s)"
+  fi
+}
+
+format_duration() {
+  local ms=$1
+  local secs=$((ms / 1000))
+  local rem=$((ms % 1000))
+  if [ "$secs" -ge 60 ]; then
+    printf '%dm%02ds' $((secs / 60)) $((secs % 60))
+  else
+    printf '%d.%03ds' "$secs" "$rem"
+  fi
+}
+
+main() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --config) CONFIG_FILE=${2:?missing config path}; shift 2 ;;
+      --label) LABEL=${2:?missing label}; shift 2 ;;
+      --quiet) QUIET=1; shift ;;
+      -h|--help) usage; return 0 ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+
+  if [ $# -eq 0 ]; then
+    usage >&2
+    return 64
+  fi
+
+  config_load "$CONFIG_FILE"
+
+  local start end status duration summary
+  start=$(now_ms)
+  set +e
+  "$@"
+  status=$?
+  set -e
+  end=$(now_ms)
+  duration=$(format_duration $((end - start)))
+
+  summary=$(printf '%s finished in %s (exit %d)' "$LABEL" "$duration" "$status")
+  if [ "$QUIET" -eq 0 ]; then
+    notify_send "$summary" "$*" "$status"
+  fi
+  printf '%s\n' "$summary"
+  return "$status"
+}
+
+main "$@"
